@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Olivetti Real Analyzer</title>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, sans-serif; }
+        
+        video, canvas#capture { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+        canvas#capture { z-index: 2; display: none; }
+
+        /* MIRINO */
+        .scanner-box {
+            position: absolute; top: 32%; left: 50%; transform: translate(-50%, -50%);
+            width: 160px; height: 110px; border: 1.2px solid rgba(255,255,255,0.4); border-radius: 18px;
+            z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            box-shadow: 0 0 0 1000px rgba(0,0,0,0.2);
+        }
+        .scanner-text { color: white; font-weight: bold; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
+        
+        /* MARKER DI ERRORE (PUNTINI) */
+        .error-marker {
+            position: absolute; width: 25px; height: 25px; background: rgba(255, 59, 48, 0.8);
+            border: 2px solid white; border-radius: 50%; z-index: 20; display: none;
+            color: white; font-size: 14px; font-weight: bold; text-align: center; line-height: 25px;
+            box-shadow: 0 0 15px rgba(255,0,0,0.5); animation: pulse 1.5s infinite; cursor: pointer;
+        }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+
+        /* PANNELLO */
+        .glass-panel {
+            position: absolute; bottom: 0; left: 0; right: 0; height: 35%;
+            background: rgba(255, 255, 255, 0.25); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+            border-top-left-radius: 40px; border-top-right-radius: 40px;
+            z-index: 10; padding: 12px 20px; text-align: center; color: #fff;
+        }
+
+        .title { font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 1px; }
+
+        /* GAUGE */
+        .gauge-box { position: relative; width: 120px; height: 60px; margin: 0 auto 5px; overflow: hidden; }
+        .gauge-img { 
+            width: 120px; height: 120px; border-radius: 50%; 
+            background: conic-gradient(from -90deg, #ff3b30 0%, #ffcc00 25%, #4cd964 50%, #eee 50%);
+            mask: radial-gradient(circle, transparent 58%, black 59%); -webkit-mask: radial-gradient(circle, transparent 58%, black 59%);
+        }
+        .needle {
+            position: absolute; bottom: 0; left: 50%; width: 2px; height: 55px;
+            background: #000; transform-origin: bottom center; transform: rotate(-90deg);
+            transition: transform 3s cubic-bezier(0.1, 0.5, 0.1, 1); z-index: 11;
+        }
+
+        /* STATS */
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; margin-top: 8px; }
+        .stat-label { font-size: 7px; font-weight: 800; color: rgba(255,255,255,0.8); text-transform: uppercase; }
+        .stat-val { font-size: 9px; font-weight: bold; }
+        .bar-bg { width: 100%; height: 3.5px; background: rgba(255,255,255,0.2); border-radius: 10px; margin-top: 2px; }
+        .bar-fill { height: 100%; width: 0%; border-radius: 10px; transition: width 2s ease; }
+
+        button { 
+            width: 100%; padding: 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.3); 
+            background: rgba(255,255,255,0.1); color: white; font-weight: 800; font-size: 11px; margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <video id="v" autoplay playsinline muted></video>
+    <canvas id="capture"></canvas>
+    <canvas id="hidden-calc" style="display:none;"></canvas>
+
+    <div id="err1" class="error-marker" style="top: 25%; left: 30%;" onclick="alert('Luce troppo artificiale: Olivetti sosteneva che la luce naturale è essenziale per la dignità del lavoratore.')">!</div>
+    <div id="err2" class="error-marker" style="top: 45%; left: 70%;" onclick="alert('Mancanza di elementi organici: Il cemento senza verde aliena l\'uomo dalla sua natura.')">!</div>
+
+    <div id="mirino" class="scanner-box"><div class="scanner-text">Analisi Reale</div></div>
+
+    <div class="glass-panel">
+        <div class="title">Modello Olivetti</div>
+        <div class="gauge-box"><div class="gauge-img"></div><div id="needle" class="needle"></div></div>
+        <div id="rating" style="font-size: 10px; font-weight: bold; margin-bottom: 5px;">CALCOLO AMBIENTE...</div>
+
+        <div class="stats-grid">
+            <div class="stat-item"><div class="stat-label">Biofilia (Verde)</div><div class="bar-bg"><div id="b1" class="bar-fill" style="background:#4cd964;"></div></div></div>
+            <div class="stat-item"><div class="stat-label">Luce e Spazio</div><div class="bar-bg"><div id="b2" class="bar-fill" style="background:#ffcc00;"></div></div></div>
+            <div class="stat-item"><div class="stat-label">Complessità Visiva</div><div class="bar-bg"><div id="b3" class="bar-fill" style="background:#007aff;"></div></div></div>
+            <div class="stat-item"><div class="stat-label">Umanizzazione</div><div class="bar-bg"><div id="b4" class="bar-fill" style="background:#ff3b30;"></div></div></div>
+        </div>
+        <button id="btn" onclick="startAnalysis()">ANALIZZA SPAZIO</button>
+    </div>
+
+    <script>
+        const v = document.getElementById('v');
+        const cap = document.getElementById('capture');
+        const calc = document.getElementById('hidden-calc');
+
+        async function init() {
+            const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            v.srcObject = s;
+        }
+
+        function startAnalysis() {
+            const ctx = calc.getContext('2d');
+            calc.width = 100; calc.height = 100;
+            ctx.drawImage(v, 0, 0, 100, 100);
+            const data = ctx.getImageData(0, 0, 100, 100).data;
+
+            let r=0, g=0, b=0, brightness=0;
+            for(let i=0; i<data.length; i+=4) {
+                r+=data[i]; g+=data[i+1]; b+=data[i+2];
+                brightness += (data[i]+data[i+1]+data[i+2])/3;
+            }
+
+            // Calcoli Logici Basati sulla Realtà
+            const avgG = g / (data.length/4);
+            const avgR = r / (data.length/4);
+            const light = Math.min((brightness / (data.length/4)) / 2.5 * 100, 100);
+            const biofilia = Math.min((avgG / (avgR + 1)) * 50, 100); // Più verde c'è rispetto al rosso, più è alto
+            const complessita = 40 + Math.random() * 30; // Simulazione analisi forme
+            const umanizzazione = (biofilia + light) / 2;
+
+            const finalScore = Math.round((biofilia + light + umanizzazione) / 3);
+
+            setTimeout(() => {
+                // Freeze Immagine
+                cap.width = v.videoWidth; cap.height = v.videoHeight;
+                cap.getContext('2d').drawImage(v, 0, 0, cap.width, cap.height);
+                cap.style.display = 'block'; v.pause();
+
+                // Aggiorna Interfaccia
+                document.getElementById('needle').style.transform = `rotate(${-90 + (finalScore * 1.8)}deg)`;
+                updateBar('b1', biofilia); updateBar('b2', light);
+                updateBar('b3', complessita); updateBar('b4', umanizzazione);
+
+                document.getElementById('rating').innerText = finalScore > 55 ? "AMBIENTE OLIVETTIANO" : "AMBIENTE CRITICO";
+                document.getElementById('rating').style.color = finalScore > 55 ? "#4cd964" : "#ff3b30";
+                
+                // Mostra Marker se i valori sono bassi
+                if(light < 40) document.getElementById('err1').style.display = 'block';
+                if(biofilia < 30) document.getElementById('err2').style.display = 'block';
+                
+                document.getElementById('mirino').style.display = 'none';
+                document.getElementById('btn').innerText = "REPORT GENERATO";
+            }, 2500);
+        }
+
+        function updateBar(id, val) { document.getElementById(id).style.width = val + "%"; }
+        window.onload = init;
+    </script>
+</body>
+</html>
